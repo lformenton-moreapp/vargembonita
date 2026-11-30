@@ -8,7 +8,8 @@ export const ESPECIE_CASA_NOVA = 0;
 // Junta os pontos do CNEFE com as casas adicionadas pelo GPS e calcula o
 // status atual (última visita) de cada ponto.
 export async function montarEstado(base) {
-  const [visitas, novas, atribuicoes] = await Promise.all([listarVisitas(), listarCasasNovas(), listarAtribuicoes()]);
+  const [todasVisitas, novas, atribuicoes] = await Promise.all([listarVisitas(), listarCasasNovas(), listarAtribuicoes()]);
+  const visitas = todasVisitas.filter((v) => !v.apagada); // excluídas pela equipe não contam
   const casas = base.casas.concat(novas.map((n) => ({
     id: n.id,
     logradouro: n.descricao || 'Ponto marcado no mapa',

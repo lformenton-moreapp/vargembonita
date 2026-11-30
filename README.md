@@ -77,6 +77,10 @@ Edite `public/equipes.json`:
 - `coordenacao`: código de acesso ao painel.
 - `equipes`: nome, código e cor de cada equipe (no código, maiúsculas e minúsculas são indiferentes).
 
+Os códigos também ficam no banco (fim de `supabase/schema.sql`, tabela `config`): o da coordenação libera contatos e divisão das áreas, e os das equipes liberam **editar/excluir** visitas. Se trocar um código em `equipes.json`, troque também no banco.
+
+**Editar/excluir pins:** no histórico de um pin, a equipe que registrou a visita vê ✏️ Editar e 🗑️ Excluir. O banco confere a senha da equipe (funções `editar_visita` e `excluir_visita`). A visita excluída fica marcada como `apagada` (some do mapa, do painel e das planilhas em todos os celulares) e o contato ligado a ela é apagado. Visita ainda não enviada é corrigida no próprio aparelho; já enviada precisa de internet.
+
 Depois de editar, publique de novo. **Troque os códigos de exemplo antes da missão.** Os códigos servem para organizar as equipes, não como senha forte: quem abrir o arquivo `equipes.json` no navegador consegue lê-los. Não use o nome da equipe como chave depois de a missão começar, porque o placar agrupa as visitas pelo nome.
 
 ## Configurar o Supabase (sincronizar entre celulares)

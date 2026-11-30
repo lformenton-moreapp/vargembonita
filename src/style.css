@@ -221,3 +221,6 @@ body.painel { height: auto; }
   background: #111827; color: #fff; border: 1.5px solid #fff; font: 700 10px/13px system-ui, sans-serif; text-align: center;
 }
 .btn-icone { min-width: 52px; padding: .5rem; font-size: 1.4rem; }
+.acoes-visita { display: flex; gap: .4rem; margin-top: .4rem; }
+.btn-mini { min-height: 36px; padding: .25rem .7rem; border-radius: 8px; border: 2px solid var(--borda); background: #fff; font: inherit; font-size: .9rem; font-weight: 700; cursor: pointer; color: var(--texto); }
+.btn-mini.perigo { color: #b91c1c; border-color: #fecaca; }

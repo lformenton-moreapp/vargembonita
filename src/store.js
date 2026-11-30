@@ -98,6 +98,50 @@ export async function salvarContato(c) {
   return registro;
 }
 
+// ---------- Editar / excluir visita (só a equipe que registrou) ----------
+
+function erroAmigavel(e) {
+  const m = e?.message || String(e);
+  if (/senha da equipe/i.test(m)) return new Error('Senha da equipe incorreta.');
+  if (/outra equipe/i.test(m)) return new Error('Esta visita é de outra equipe.');
+  return new Error(m);
+}
+
+export async function editarVisita(v, mudancas, codigo) {
+  const nova = { ...v, ...mudancas, editado_em: new Date().toISOString() };
+  // Ainda não enviada (ou modo demonstração): corrige só no aparelho; vai certa no envio.
+  if (MODO_DEMO || v.pendente) {
+    await tx('visitas', 'readwrite', (s) => s.put(nova));
+    avisarMudanca();
+    return;
+  }
+  if (!navigator.onLine) throw new Error('Sem internet: para editar uma visita já enviada, espere ter sinal.');
+  const sb = await cliente();
+  const { error } = await sb.rpc('editar_visita', {
+    p_id: v.id, p_equipe: v.equipe, p_codigo: codigo, p_status: nova.status,
+    p_biblia: nova.biblia, p_qtd: nova.qtd_biblias, p_observacao: nova.observacao,
+  });
+  if (error) throw erroAmigavel(error);
+  await tx('visitas', 'readwrite', (s) => s.put({ ...nova, pendente: 0 }));
+  avisarMudanca();
+}
+
+export async function excluirVisita(v, codigo) {
+  if (MODO_DEMO || v.pendente) {
+    const contatos = (await listarContatosLocais()).filter((k) => k.visita_id === v.id);
+    await tx('visitas', 'readwrite', (s) => s.delete(v.id));
+    await tx('contatos', 'readwrite', (s) => contatos.forEach((k) => s.delete(k.id)));
+    avisarMudanca();
+    return;
+  }
+  if (!navigator.onLine) throw new Error('Sem internet: para excluir uma visita já enviada, espere ter sinal.');
+  const sb = await cliente();
+  const { error } = await sb.rpc('excluir_visita', { p_id: v.id, p_equipe: v.equipe, p_codigo: codigo });
+  if (error) throw erroAmigavel(error);
+  await tx('visitas', 'readwrite', (s) => s.put({ ...v, apagada: true, pendente: 0 }));
+  avisarMudanca();
+}
+
 export async function contarPendentes() {
   if (MODO_DEMO) return 0;
   const [v, c] = await Promise.all([listarVisitas(), listarCasasNovas()]);

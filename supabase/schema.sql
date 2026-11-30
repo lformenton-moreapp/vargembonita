@@ -16,6 +16,10 @@ create table if not exists public.visitas (
   recebido_em  timestamptz not null default now()
 );
 create index if not exists visitas_casa_idx on public.visitas (casa_id);
+-- Edição/exclusão pela própria equipe: a visita excluída fica marcada (para
+-- os outros celulares saberem que sumiu) e recebido_em é atualizado.
+alter table public.visitas add column if not exists apagada boolean not null default false;
+alter table public.visitas add column if not exists editado_em timestamptz;
 create index if not exists visitas_recebido_idx on public.visitas (recebido_em);
 
 -- Pontos marcados pelas equipes (toque no telhado ou GPS).
@@ -117,6 +121,43 @@ grant insert on public.contatos to anon;   -- só inserir: nenhuma leitura
 grant select on public.atribuicoes to anon;
 revoke all on public.config from anon;
 
+-- Senha de cada equipe (iguais às de public/equipes.json), para editar/excluir pins.
+create or replace function public.confere_equipe(p_equipe text, p_codigo text)
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.config
+    where chave = 'codigo_equipe:' || lower(trim(p_equipe)) and lower(valor) = lower(trim(p_codigo)));
+$$;
+revoke all on function public.confere_equipe(text, text) from public, anon, authenticated;
+
+-- A equipe que registrou a visita pode corrigi-la.
+create or replace function public.editar_visita(p_id uuid, p_equipe text, p_codigo text,
+  p_status text, p_biblia boolean, p_qtd integer, p_observacao text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.confere_equipe(p_equipe, p_codigo) then raise exception 'Senha da equipe incorreta'; end if;
+  update public.visitas set status = p_status, biblia = p_biblia, qtd_biblias = p_qtd,
+    observacao = p_observacao, editado_em = now(), recebido_em = now()
+  where id = p_id and equipe = p_equipe and not apagada;
+  if not found then raise exception 'Visita não encontrada ou de outra equipe'; end if;
+end;
+$$;
+revoke all on function public.editar_visita(uuid, text, text, text, boolean, integer, text) from public, authenticated;
+grant execute on function public.editar_visita(uuid, text, text, text, boolean, integer, text) to anon;
+
+-- A equipe que registrou a visita pode excluí-la (o contato ligado a ela também é apagado).
+create or replace function public.excluir_visita(p_id uuid, p_equipe text, p_codigo text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.confere_equipe(p_equipe, p_codigo) then raise exception 'Senha da equipe incorreta'; end if;
+  update public.visitas set apagada = true, editado_em = now(), recebido_em = now()
+  where id = p_id and equipe = p_equipe and not apagada;
+  if not found then raise exception 'Visita não encontrada ou de outra equipe'; end if;
+  delete from public.contatos where visita_id = p_id;
+end;
+$$;
+revoke all on function public.excluir_visita(uuid, text, text) from public, authenticated;
+grant execute on function public.excluir_visita(uuid, text, text) to anon;
+
 -- Leitura dos contatos pelo painel: só com o código da coordenação.
 create or replace function public.contatos_coordenacao(codigo text)
 returns setof public.contatos
@@ -135,4 +176,14 @@ revoke all on function public.contatos_coordenacao(text) from public, authentica
 grant execute on function public.contatos_coordenacao(text) to anon;
 
 insert into public.config (chave, valor) values ('codigo_coordenacao', 'painel2026')
+on conflict (chave) do update set valor = excluded.valor;
+
+-- Senhas das equipes (iguais às de public/equipes.json; se trocar lá, troque aqui).
+insert into public.config (chave, valor) values
+  ('codigo_equipe:verde claro', 'verdeclaro123'),
+  ('codigo_equipe:verde escuro', 'verdeescuro123'),
+  ('codigo_equipe:azul', 'azul123'),
+  ('codigo_equipe:amarelo', 'amarelo123'),
+  ('codigo_equipe:laranja claro', 'laranjaclaro123'),
+  ('codigo_equipe:laranja escuro', 'laranjaescuro123')
 on conflict (chave) do update set valor = excluded.valor;

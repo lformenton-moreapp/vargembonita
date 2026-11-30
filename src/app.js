@@ -4,7 +4,7 @@ import L from 'leaflet';
 import { registerSW } from 'virtual:pwa-register';
 import { carregarCasas, carregarEquipes, carregarAreas, MODO_DEMO, STATUS } from './config.js';
 import {
-  contarPendentes, iniciarSincronizacaoAutomatica, prepararModo, salvarCasaNova, salvarContato, salvarVisita, sincronizar, ultimoErro,
+  contarPendentes, editarVisita, excluirVisita, iniciarSincronizacaoAutomatica, prepararModo, salvarCasaNova, salvarContato, salvarVisita, sincronizar, ultimoErro,
 } from './store.js';
 import {
   criarMapa, dataHora, desenharAreas, endereco, pontosArea, esc, desenharGrupos, linkRota, montarEstado, nomeEspecie,
@@ -46,6 +46,7 @@ function mostrarEntrada(equipes) {
       return;
     }
     localStorage.setItem(CHAVE_EQUIPE, e.nome);
+    localStorage.setItem('mvb-codigo', $('#inp-codigo').value.trim());
     equipe = e.nome;
     corEquipe = e.cor;
     abrirMapa();
@@ -75,6 +76,7 @@ async function abrirMapa() {
 $('#btn-sair').onclick = () => {
   if (!confirm('Sair desta equipe? As visitas já registradas continuam salvas.')) return;
   localStorage.removeItem(CHAVE_EQUIPE);
+  localStorage.removeItem('mvb-codigo');
   location.reload();
 };
 
@@ -164,6 +166,10 @@ function historicoHtml(c) {
         ${v.tem_contato ? ' · 📇 contato registrado' : ''}
         <div class="meta">${dataHora(v.criado_em)} · ${esc(v.equipe)}${v.pendente && !MODO_DEMO ? ' · <em>pendente</em>' : ''}</div>
         ${v.observacao ? `<div class="obs">${esc(v.observacao)}</div>` : ''}
+        ${v.equipe === equipe ? `<div class="acoes-visita">
+          <button type="button" class="btn-mini" data-editar="${esc(v.id)}">✏️ Editar</button>
+          <button type="button" class="btn-mini perigo" data-excluir="${esc(v.id)}">🗑️ Excluir</button>
+        </div>` : ''}
       </div>
     </li>`;
   }).join('') + '</ul>';
@@ -217,8 +223,12 @@ function abrirFormulario(alvo) {
   const perto = prox && distM(prox, pos) <= 60 ? prox : null;
   const grupo = c && estado.grupoDe.get(c.id);
 
+  const ed = alvo.editar || null; // visita sendo corrigida
   let titulo, meta;
-  if (c) {
+  if (ed) {
+    titulo = 'Editar visita';
+    meta = `${endereco(c)} · registrada ${dataHora(ed.criado_em)}`;
+  } else if (c) {
     titulo = endereco(c);
     meta = [c.localidade, nomeEspecie(base, c), c.estabelecimento].filter(Boolean).join(' · ');
   } else {
@@ -272,12 +282,17 @@ function abrirFormulario(alvo) {
       <button id="btn-salvar" class="btn btn-primario btn-grande">Salvar</button>
     </div>
 
-    ${c ? `<a class="btn btn-leve btn-bloco" href="${linkRota(c)}" target="_blank" rel="noopener">🧭 Ir até aqui (Google Maps)</a>
+    ${c && !ed ? `<a class="btn btn-leve btn-bloco" href="${linkRota(c)}" target="_blank" rel="noopener">🧭 Ir até aqui (Google Maps)</a>
     <h3>Histórico deste ponto</h3>
     <div id="historico">${historicoHtml(c)}</div>` : ''}
   `);
 
-  const f = { status: null, biblia: false, qtd: 1 };
+  const f = ed
+    ? { status: ed.status, biblia: !!ed.biblia, qtd: ed.qtd_biblias || 1 }
+    : { status: null, biblia: false, qtd: 1 };
+  if (ed) {
+    $('#obs').value = ed.observacao || '';
+  }
   const corpo = $('#folha-corpo');
   const render = () => {
     const st = STATUS[f.status];
@@ -285,7 +300,7 @@ function abrirFormulario(alvo) {
     $('#detalhes').hidden = !st;
     if (!st) return;
     $('#bloco-biblia').hidden = st.biblia === null;
-    $('#bloco-contato').hidden = !st.contato;
+    $('#bloco-contato').hidden = !st.contato || !!ed;
     corpo.querySelectorAll('[data-biblia]').forEach((b) => b.classList.toggle('ativo', (b.dataset.biblia === '1') === f.biblia));
     $('#contador').classList.toggle('desligado', !f.biblia);
     $('#qtd').textContent = f.qtd;
@@ -311,6 +326,22 @@ function abrirFormulario(alvo) {
 
   $('#btn-salvar').onclick = async () => {
     const st = STATUS[f.status];
+    if (ed) {
+      try {
+        await editarVisita(ed, {
+          status: f.status,
+          biblia: st.biblia !== null && f.biblia,
+          qtd_biblias: st.biblia !== null && f.biblia ? f.qtd : 0,
+          observacao: $('#obs').value.trim(),
+        }, await codigoEquipe());
+        fecharFolha();
+        avisar('Visita corrigida ✓');
+      } catch (e) {
+        if (/senha/i.test(e.message)) localStorage.removeItem('mvb-codigo');
+        avisar(e.message);
+      }
+      return;
+    }
     let contato = null;
     if (st.contato) {
       const nome = $('#ct-nome').value.trim();
@@ -323,8 +354,7 @@ function abrirFormulario(alvo) {
         contato = { nome, telefone };
       }
     }
-    const btn = $('#btn-salvar');
-    btn.disabled = true;
+    $('#btn-salvar').disabled = true;
 
     let casaId = c?.id;
     if (!c) {
@@ -356,6 +386,41 @@ function abrirFormulario(alvo) {
   };
   render();
 }
+
+const corpo0 = () => $('#folha-corpo');
+
+// Senha da equipe: guardada ao entrar; se não houver (entrou antes desta versão), pergunta.
+async function codigoEquipe() {
+  let cod = localStorage.getItem('mvb-codigo');
+  if (!cod) {
+    cod = (prompt(`Para editar ou excluir, digite a senha da equipe ${equipe}:`) || '').trim();
+    if (!cod) throw new Error('Senha não informada.');
+    localStorage.setItem('mvb-codigo', cod);
+  }
+  return cod;
+}
+
+// Botões Editar / Excluir do histórico (o histórico é redesenhado, então o clique é tratado aqui).
+$('#folha-corpo').addEventListener('click', async (ev) => {
+  const bEd = ev.target.closest('[data-editar]');
+  const bEx = ev.target.closest('[data-excluir]');
+  if (!bEd && !bEx) return;
+  const id = (bEd || bEx).dataset.editar || (bEd || bEx).dataset.excluir;
+  const v = estado.visitas.find((x) => x.id === id);
+  const c = v && estado.porId.get(v.casa_id);
+  if (!v || !c) return;
+  if (bEd) { abrirFormulario({ casa: c, editar: v }); return; }
+  const st = STATUS[v.status]?.curto || v.status;
+  if (!confirm(`Excluir a visita "${st}" de ${dataHora(v.criado_em)}?${v.tem_contato ? '\nO contato registrado nela também será apagado.' : ''}`)) return;
+  try {
+    await excluirVisita(v, await codigoEquipe());
+    fecharFolha();
+    avisar('Visita excluída ✓');
+  } catch (e) {
+    if (/senha/i.test(e.message)) localStorage.removeItem('mvb-codigo');
+    avisar(e.message);
+  }
+});
 
 // ---------- GPS ----------
 
