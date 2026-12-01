@@ -424,10 +424,24 @@ $('#folha-corpo').addEventListener('click', async (ev) => {
 
 // ---------- GPS ----------
 
+const IPHONE = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+// Traduz o erro do GPS e diz como resolver.
+function erroGps(e) {
+  if (e?.code === 1) {
+    return new Error(IPHONE
+      ? 'O iPhone bloqueou a localização. Ajustes › Privacidade e Segurança › Serviços de Localização: ligue, e em "Sites do Safari" (ou Chrome) escolha "Ao Usar o App". Depois feche e abra o app.'
+      : 'A localização foi bloqueada. Toque no cadeado ao lado do endereço do site › Permissões › Localização › Permitir. Depois recarregue.');
+  }
+  if (e?.code === 2) return new Error('GPS sem sinal. Vá para um lugar aberto e tente de novo.');
+  if (e?.code === 3) return new Error('O GPS demorou para responder. Tente de novo.');
+  return e instanceof Error ? e : new Error('Não foi possível obter o GPS.');
+}
+
 function posicaoAtual() {
   return new Promise((ok, erro) => {
     if (!navigator.geolocation) return erro(new Error('Este aparelho não tem GPS disponível.'));
-    navigator.geolocation.getCurrentPosition(ok, erro, { enableHighAccuracy: true, timeout: 20000, maximumAge: 10000 });
+    navigator.geolocation.getCurrentPosition(ok, (e) => erro(erroGps(e)), { enableHighAccuracy: true, timeout: 20000, maximumAge: 10000 });
   });
 }
 
@@ -446,7 +460,7 @@ $('#btn-local').onclick = async () => {
     mapa.setView(ll, Math.max(mapa.getZoom(), 17));
     avisar('');
   } catch (e) {
-    avisar(`Não foi possível obter o GPS: ${e.message}`);
+    avisar(e.message, 9000);
   }
 };
 
@@ -457,7 +471,7 @@ $('#btn-adicionar').onclick = async () => {
   try {
     pos = await posicaoAtual();
   } catch (e) {
-    avisar(`Não foi possível obter o GPS: ${e.message}`);
+    avisar(e.message, 9000);
     return;
   }
   avisar('');
@@ -476,12 +490,12 @@ function maisProxima([lat, lng]) {
 }
 
 let timerAviso;
-function avisar(msg) {
+function avisar(msg, duracao = 3500) {
   const el = $('#aviso');
   clearTimeout(timerAviso);
   el.hidden = !msg;
   el.textContent = msg;
-  if (msg) timerAviso = setTimeout(() => (el.hidden = true), 3500);
+  if (msg) timerAviso = setTimeout(() => (el.hidden = true), duracao);
 }
 
 iniciar();
