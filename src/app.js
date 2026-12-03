@@ -94,9 +94,66 @@ async function atualizar() {
   }
 }
 
+// ---------- Filtro por cor (ex.: só amarelos, para a repescagem) ----------
+// Conjunto de status visíveis; vazio = todos. Fica guardado no aparelho.
+let filtroStatus = new Set();
+try { filtroStatus = new Set(JSON.parse(localStorage.getItem('mvb-filtro') || '[]').filter((k) => STATUS[k])); } catch { /* ok */ }
+
+function salvarFiltro() {
+  try { localStorage.setItem('mvb-filtro', JSON.stringify([...filtroStatus])); } catch { /* ok */ }
+}
+
+const passaFiltro = (c) => c.ultima && (!filtroStatus.size || filtroStatus.has(c.ultima.status));
+
+function atualizarFaixaFiltro() {
+  const ativo = filtroStatus.size > 0;
+  $('#btn-filtro').classList.toggle('filtro-ativo', ativo);
+  const faixa = $('#faixa-filtro');
+  faixa.hidden = !ativo;
+  if (ativo) {
+    const n = estado ? estado.casas.filter(passaFiltro).length : 0;
+    faixa.innerHTML = `Mostrando só: ${[...filtroStatus].map((k) => `<span class="ponto" style="background:${STATUS[k].cor}"></span>${esc(STATUS[k].curto)}`).join(' ')}
+      · ${n} ${n === 1 ? 'casa' : 'casas'} <button type="button" id="btn-limpar-filtro">Ver todos</button>`;
+    $('#btn-limpar-filtro').onclick = () => { filtroStatus.clear(); salvarFiltro(); desenhar(); };
+  }
+}
+
+function abrirFiltro() {
+  const contagem = Object.fromEntries(Object.keys(STATUS).map((k) => [k, estado.casas.filter((c) => c.ultima?.status === k).length]));
+  abrirFolha(`
+    <button class="fechar" aria-label="Fechar">✕</button>
+    <h2>Quais pins mostrar?</h2>
+    <p class="meta">Toque para marcar ou desmarcar. Sem nada marcado, aparecem todos.</p>
+    <div class="status-grade filtro-grade">
+      ${Object.entries(STATUS).map(([k, st]) => `
+        <button type="button" class="btn-status ${filtroStatus.has(k) ? 'ativo' : ''}" data-filtro="${k}" style="--cor:${st.cor}">
+          <span class="ponto" style="background:${st.cor}"></span>
+          <span>${esc(st.nome)}<small class="qtd-filtro">${contagem[k]} ${contagem[k] === 1 ? 'casa' : 'casas'}</small></span>
+        </button>`).join('')}
+    </div>
+    <div class="linha botoes-filtro">
+      <button type="button" class="btn btn-leve" id="filtro-todos">Mostrar todos</button>
+      <button type="button" class="btn btn-primario" id="filtro-ok">Ver no mapa</button>
+    </div>
+  `);
+  const corpo = $('#folha-corpo');
+  corpo.querySelectorAll('[data-filtro]').forEach((b) => (b.onclick = () => {
+    const k = b.dataset.filtro;
+    if (filtroStatus.has(k)) filtroStatus.delete(k); else filtroStatus.add(k);
+    b.classList.toggle('ativo', filtroStatus.has(k));
+    salvarFiltro();
+    desenhar();
+  }));
+  $('#filtro-todos').onclick = () => { filtroStatus.clear(); salvarFiltro(); fecharFolha(); };
+  $('#filtro-ok').onclick = fecharFolha;
+  corpo.querySelector('.fechar').onclick = fecharFolha;
+}
+$('#btn-filtro').onclick = abrirFiltro;
+
 function desenhar() {
-  // Só os pontos já visitados aparecem (e o que estiver aberto no momento).
-  const visiveis = estado.grupos.filter((g) => g.casas.some((c) => c.ultima || c.id === selecionada));
+  atualizarFaixaFiltro();
+  // Só os pontos já visitados aparecem (e o que estiver aberto no momento), respeitando o filtro de cor.
+  const visiveis = estado.grupos.filter((g) => g.casas.some((c) => passaFiltro(c) || c.id === selecionada));
   desenharGrupos(camada, visiveis, {
     zoom: mapa.getZoom(),
     selecionada,

@@ -224,3 +224,18 @@ body.painel { height: auto; }
 .acoes-visita { display: flex; gap: .4rem; margin-top: .4rem; }
 .btn-mini { min-height: 36px; padding: .25rem .7rem; border-radius: 8px; border: 2px solid var(--borda); background: #fff; font: inherit; font-size: .9rem; font-weight: 700; cursor: pointer; color: var(--texto); }
 .btn-mini.perigo { color: #b91c1c; border-color: #fecaca; }
+
+/* Filtro de pins por cor */
+#btn-filtro.filtro-ativo { background: #111827; color: #fff; border-color: #111827; }
+.faixa-filtro {
+  position: fixed; left: 8px; right: 8px; top: calc(64px + env(safe-area-inset-top)); z-index: 600;
+  display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; justify-content: center;
+  background: #111827; color: #fff; border-radius: 12px; padding: .45rem .7rem; font-weight: 700; font-size: .9rem;
+  box-shadow: 0 2px 8px rgba(0,0,0,.3);
+}
+.faixa-filtro .ponto { width: 14px; height: 14px; margin-left: .2rem; }
+.faixa-filtro button { margin-left: .4rem; min-height: 32px; padding: .2rem .7rem; border-radius: 8px; border: 0; background: #fff; color: #111827; font: inherit; font-weight: 700; cursor: pointer; }
+.filtro-grade .btn-status > span:last-child { display: grid; }
+.qtd-filtro { font-size: .8rem; font-weight: 600; color: var(--suave); }
+.botoes-filtro { margin-top: 1rem; }
+.botoes-filtro .btn { flex: 1; }
