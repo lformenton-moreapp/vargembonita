@@ -32,6 +32,66 @@ const base = JSON.parse(readFileSync(arqCasas, 'utf8'));
 const casas = base.casas;
 const feicoes = ARQS_RUAS.flatMap((a) => JSON.parse(readFileSync(a, 'utf8')).features);
 
+// ---------- 0. Ruas traçadas a partir dos endereços do IBGE ----------
+// Onde o OpenStreetMap ainda não tem as ruas desenhadas, cada rua vira uma
+// linha reta que passa pelas casas dela (melhor reta pelos pontos), e as
+// linhas são cortadas onde se cruzam. Funciona bem em vilas em grade.
+const RUAS_DO_IBGE = [
+  { regiao: 'São José do Barreiro', localidade: 'Sao Jose do Barreiro', id: 'sjb' },
+];
+const PONTA_M = 15; // a rua passa um pouco da primeira/última casa, para fechar os cruzamentos
+
+function ruasDoIbge(cfg) {
+  const cs = casas.filter((c) => c.r === cfg.regiao && c.localidade === cfg.localidade && !/sem denomina/i.test(c.logradouro));
+  const porRua = new Map();
+  for (const c of cs) {
+    if (!porRua.has(c.logradouro)) porRua.set(c.logradouro, []);
+    porRua.get(c.logradouro).push(xy([c.lat, c.lng]));
+  }
+  const linhas = [];
+  for (const [nome, pts] of porRua) {
+    if (pts.length < 2) continue;
+    const mx = pts.reduce((s, p) => s + p[0], 0) / pts.length;
+    const my = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+    let sxx = 0, syy = 0, sxy = 0;
+    for (const [x, y] of pts) { sxx += (x - mx) ** 2; syy += (y - my) ** 2; sxy += (x - mx) * (y - my); }
+    const ang = 0.5 * Math.atan2(2 * sxy, sxx - syy); // direção principal
+    const ux = Math.cos(ang), uy = Math.sin(ang);
+    const proj = pts.map(([x, y]) => (x - mx) * ux + (y - my) * uy);
+    const t0 = Math.min(...proj) - PONTA_M, t1 = Math.max(...proj) + PONTA_M;
+    if (t1 - t0 < 2 * PONTA_M + 20) continue; // rua curta demais para traçar
+    linhas.push({ nome, a: [mx + ux * t0, my + uy * t0], b: [mx + ux * t1, my + uy * t1], cortes: [] });
+  }
+  // Cruzamentos entre as linhas: o ponto entra nas duas (vira esquina).
+  for (let i = 0; i < linhas.length; i++) {
+    for (let j = i + 1; j < linhas.length; j++) {
+      const p = linhas[i], q = linhas[j];
+      const r = [p.b[0] - p.a[0], p.b[1] - p.a[1]], sv = [q.b[0] - q.a[0], q.b[1] - q.a[1]];
+      const den = r[0] * sv[1] - r[1] * sv[0];
+      if (Math.abs(den) < 1e-9) continue;
+      const t = ((q.a[0] - p.a[0]) * sv[1] - (q.a[1] - p.a[1]) * sv[0]) / den;
+      const u = ((q.a[0] - p.a[0]) * r[1] - (q.a[1] - p.a[1]) * r[0]) / den;
+      if (t <= 0 || t >= 1 || u <= 0 || u >= 1) continue;
+      const ponto = ll([p.a[0] + t * r[0], p.a[1] + t * r[1]]);
+      p.cortes.push([t, ponto]);
+      q.cortes.push([u, ponto]);
+    }
+  }
+  return linhas.map((l, k) => ({
+    type: 'Feature',
+    properties: { '@id': `${cfg.id}${k}`, highway: 'residential', name: l.nome },
+    geometry: {
+      type: 'LineString',
+      coordinates: [[0, ll(l.a)], ...l.cortes.sort((x, y) => x[0] - y[0]), [1, ll(l.b)]].map(([, [la, ln]]) => [ln, la]),
+    },
+  }));
+}
+for (const cfg of RUAS_DO_IBGE) {
+  const f = ruasDoIbge(cfg);
+  feicoes.push(...f);
+  console.log(`${cfg.localidade}: ${f.length} ruas traçadas a partir dos endereços do IBGE`);
+}
+
 // ---------- 1. Ruas → trechos entre esquinas ----------
 const vias = feicoes
   .filter((f) => f.geometry?.type === 'LineString' && TIPOS.has(f.properties.highway))

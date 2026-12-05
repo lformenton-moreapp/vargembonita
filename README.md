@@ -14,6 +14,7 @@ No painel, em **Divisão das áreas**: escolha a equipe e toque nas ruas (cidade
 
 As áreas são geradas por `npm run dados` (`scripts/gerar-areas.mjs` → `public/data/areas.json`):
 - **Ruas**: traçado do OpenStreetMap em `dados-fonte/ruas-osm.geojson` (© colaboradores do OpenStreetMap, licença ODbL), dividido nas esquinas. Cada endereço do IBGE vai para o trecho de rua mais próximo; o trecho é cortado para cobrir só a parte com casas. Hoje: 193 trechos, 1.137 endereços.
+- **Ruas traçadas a partir do IBGE** (onde o OpenStreetMap ainda não tem as ruas, como na vila de São José do Barreiro): cada rua vira a melhor reta pelas casas dela e é cortada nos cruzamentos (`RUAS_DO_IBGE` em `scripts/gerar-areas.mjs`). Se as ruas forem desenhadas no OpenStreetMap, salve o GeoJSON em `dados-fonte/ruas-barreiro.geojson` e tire a vila de `RUAS_DO_IBGE`.
 - **Comunidades rurais**: endereços longe de qualquer rua, agrupados pela localidade do IBGE. Hoje: 40 comunidades, 745 endereços.
 
 Para atualizar o traçado das ruas, exporte de novo em overpass-turbo.eu (GeoJSON) com a consulta abaixo, substitua `dados-fonte/ruas-osm.geojson` e rode `npm run dados`:
