@@ -49,14 +49,30 @@ function ruasDoIbge(cfg) {
     porRua.get(c.logradouro).push(xy([c.lat, c.lng]));
   }
   const linhas = [];
-  for (const [nome, pts] of porRua) {
-    if (pts.length < 2) continue;
+  // Melhor reta pelos pontos (direção principal).
+  const reta = (pts) => {
     const mx = pts.reduce((s, p) => s + p[0], 0) / pts.length;
     const my = pts.reduce((s, p) => s + p[1], 0) / pts.length;
     let sxx = 0, syy = 0, sxy = 0;
     for (const [x, y] of pts) { sxx += (x - mx) ** 2; syy += (y - my) ** 2; sxy += (x - mx) * (y - my); }
-    const ang = 0.5 * Math.atan2(2 * sxy, sxx - syy); // direção principal
-    const ux = Math.cos(ang), uy = Math.sin(ang);
+    const ang = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+    return { mx, my, ux: Math.cos(ang), uy: Math.sin(ang) };
+  };
+  const DESVIO_MAX_M = 25; // casa mais longe que isso da reta é posição errada no cadastro
+  for (const [nome, todos] of porRua) {
+    if (todos.length < 2) continue;
+    // Tira casas com posição errada no IBGE (longe demais da reta das outras) e refaz a reta.
+    // Tira uma casa de cada vez (a mais distante) até todas ficarem perto da reta.
+    let pts = todos;
+    while (pts.length > 2) {
+      const { mx, my, ux, uy } = reta(pts);
+      const dist = pts.map((p) => Math.abs(-(p[0] - mx) * uy + (p[1] - my) * ux));
+      const pior = dist.indexOf(Math.max(...dist));
+      if (dist[pior] <= DESVIO_MAX_M) break;
+      pts = pts.filter((_, i) => i !== pior);
+    }
+    if (pts.length < todos.length) console.log(`  ${nome}: ${todos.length - pts.length} casa(s) com posição fora da rua ignoradas no traçado`);
+    const { mx, my, ux, uy } = reta(pts);
     const proj = pts.map(([x, y]) => (x - mx) * ux + (y - my) * uy);
     const t0 = Math.min(...proj) - PONTA_M, t1 = Math.max(...proj) + PONTA_M;
     if (t1 - t0 < 2 * PONTA_M + 20) continue; // rua curta demais para traçar
