@@ -36,7 +36,10 @@ export async function montarEstado(base) {
   for (const g of grupos) for (const c of g.casas) grupoDe.set(c.id, g);
   const porId = new Map(casas.map((c) => [c.id, c]));
   // Área (quarteirão/comunidade) de cada ponto; pontos marcados herdam a do endereço mais próximo.
-  for (const c of casas) c.area = c.a || porId.get(c.nova?.cnefe_id)?.a || null;
+  for (const c of casas) {
+    c.area = c.a || porId.get(c.nova?.cnefe_id)?.a || null;
+    c.regiao = c.r || porId.get(c.nova?.cnefe_id)?.r || null;
+  }
   const areaDe = new Map(atribuicoes.map((a) => [a.quarteirao_id, a.equipe]));
   return { casas, visitas, grupos, grupoDe, porId, areaDe };
 }
@@ -243,6 +246,24 @@ export function desenharAreas(camada, areas, areaDe, equipes, { modo, minhaEquip
       if (rotulo) camadaPrincipal.bindTooltip(() => rotulo(a), { sticky: true });
     }
   }
+}
+
+// Regiões da missão (ex.: Vargem Bonita, São José do Barreiro), enquadradas
+// na localidade com mais endereços de cada uma (a sede/vila).
+export function regioes(base) {
+  const por = new Map();
+  for (const c of base.casas) {
+    if (!c.r) continue;
+    if (!por.has(c.r)) por.set(c.r, []);
+    por.get(c.r).push(c);
+  }
+  return [...por].map(([nome, cs]) => {
+    const cont = {};
+    for (const c of cs) cont[c.localidade] = (cont[c.localidade] || 0) + 1;
+    const sede = Object.entries(cont).sort((a, b) => b[1] - a[1])[0][0];
+    const pts = cs.filter((c) => c.localidade === sede).map((c) => [c.lat, c.lng]);
+    return { nome, limites: L.latLngBounds(pts), domicilios: cs.filter((c) => c.especie === 1).length };
+  });
 }
 
 export function linkRota(c) {

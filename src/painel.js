@@ -6,13 +6,15 @@ import { carregarCasas, carregarEquipes, carregarAreas, META_BIBLIAS, MODO_DEMO,
 import {
   atribuirQuarteiroes, buscarContatosCoordenacao, gravarEmLote, iniciarSincronizacaoAutomatica, prepararModo, limparTudo, novoId, sincronizar, ultimaSync, ultimoErro,
 } from './store.js';
-import { criarMapa, dataHora, desenharAreas, endereco, esc, nomeArea, pontosArea, desenharGrupos, linkRota, montarEstado, nomeEspecie } from './dados.js';
+import { criarMapa, dataHora, desenharAreas, endereco, esc, nomeArea, pontosArea, regioes, desenharGrupos, linkRota, montarEstado, nomeEspecie } from './dados.js';
 
 registerSW({ immediate: true });
 
 const $ = (s) => document.querySelector(s);
 const CHAVE = 'mvb-painel';
-const CASAS_OCUPADAS_CENSO = 876;
+// Referência de casas por região: Vargem Bonita usa as casas ocupadas do
+// Censo 2022; as demais, os endereços residenciais do IBGE (inclui vagos).
+const CASAS_CENSO = { 'Vargem Bonita': 876 };
 let base, equipes, estado, mapa, camada, listaAreas, mapaAreas, camadaAreas;
 let ruaInteira = true;
 let equipeSel = null;
@@ -55,10 +57,18 @@ async function abrirPainel() {
   window.addEventListener('dados-mudaram', atualizar);
   iniciarSincronizacaoAutomatica(20000);
   await atualizar();
-  const todos = L.latLngBounds(base.casas.map((c) => [c.lat, c.lng]));
+  const todos = L.latLngBounds(base.casas.filter((c) => c.r === 'Vargem Bonita').map((c) => [c.lat, c.lng]));
   mapa.fitBounds(todos, { padding: [10, 10] });
   const cidade = L.latLngBounds(listaAreas.filter((a) => a.tipo === 'rua' && a.localidade === 'Centro').flatMap(pontosArea));
   mapaAreas.fitBounds(cidade, { padding: [10, 10] });
+  // Botões para levar os dois mapas a cada região.
+  const lista = regioes(base);
+  $('#chips-regioes').innerHTML = 'Ver no mapa: ' + lista.map((r, i) => `<button class="chip" data-regiao="${i}">🏘️ ${esc(r.nome)}</button>`).join('');
+  $('#chips-regioes').querySelectorAll('[data-regiao]').forEach((b) => (b.onclick = () => {
+    const r = lista[Number(b.dataset.regiao)];
+    mapaAreas.fitBounds(r.limites, { padding: [20, 20], maxZoom: 17 });
+    mapa.fitBounds(r.limites, { padding: [20, 20], maxZoom: 17 });
+  }));
 }
 
 $('#btn-sync').onclick = () => (MODO_DEMO ? atualizar() : sincronizar(true));
@@ -90,6 +100,8 @@ function contadores() {
   const visitadas = estado.casas.filter((c) => c.ultima);
   const casas = visitadas.filter((c) => !['azul'].includes(c.ultima.status));
   const biblias = estado.visitas.reduce((s, v) => s + (v.biblia ? v.qtd_biblias : 0), 0);
+  const refs = regioes(base).map((r) => ({ nome: r.nome, ref: CASAS_CENSO[r.nome] || r.domicilios }));
+  const refTotal = refs.reduce((s, r) => s + r.ref, 0);
   const porCor = Object.fromEntries(Object.keys(STATUS).map((k) => [k, visitadas.filter((c) => c.ultima.status === k).length]));
 
   $('#contadores').innerHTML = `
@@ -100,9 +112,10 @@ function contadores() {
     </div>
     <div class="cont">
       <div class="rotulo">Casas visitadas</div>
-      <div class="valor">${fmt(casas.length)} <small>/ ~${fmt(CASAS_OCUPADAS_CENSO)}</small></div>
-      <div class="barra-prog"><span style="width:${Math.min(100, pct(casas.length, CASAS_OCUPADAS_CENSO))}%"></span></div>
-      <div class="nota">Referência: casas ocupadas no Censo 2022. Sem contar comércios/escolas.</div>
+      <div class="valor">${fmt(casas.length)} <small>/ ~${fmt(refTotal)}</small></div>
+      <div class="barra-prog"><span style="width:${Math.min(100, pct(casas.length, refTotal))}%"></span></div>
+      <div class="nota">${refs.map((r) => `${esc(r.nome)}: ${fmt(casas.filter((c) => c.regiao === r.nome).length)} / ~${fmt(r.ref)}`).join('<br>')}
+        <br>Sem contar comércios/escolas.</div>
     </div>
     ${Object.entries(STATUS).map(([k, st]) => `
       <div class="cont" style="--cor:${st.cor}">

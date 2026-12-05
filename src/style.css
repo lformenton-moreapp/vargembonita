@@ -239,3 +239,4 @@ body.painel { height: auto; }
 .qtd-filtro { font-size: .8rem; font-weight: 600; color: var(--suave); }
 .botoes-filtro { margin-top: 1rem; }
 .botoes-filtro .btn { flex: 1; }
+.chips-regioes { align-items: center; font-weight: 700; color: var(--suave); }

@@ -5,13 +5,16 @@
 // Cada endereço do IBGE é ligado ao trecho de rua mais próximo; quem fica
 // longe de qualquer rua vai para a comunidade dele.
 // Uso: npm run dados   (roda depois de gerar-casas.mjs)
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const raiz = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const arqCasas = resolve(raiz, 'public/data/casas.json');
-const arqRuas = resolve(raiz, 'dados-fonte/ruas-osm.geojson');
+// Traçado das ruas (OpenStreetMap), um arquivo por região.
+const ARQS_RUAS = ['dados-fonte/ruas-osm.geojson', 'dados-fonte/ruas-barreiro.geojson']
+  .map((a) => resolve(raiz, a)).filter((a) => existsSync(a));
+const REGIAO_PRINCIPAL = 'Vargem Bonita';
 const arqAreas = resolve(raiz, 'public/data/areas.json');
 
 const TIPOS = new Set(['primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'living_street', 'pedestrian']);
@@ -27,10 +30,10 @@ const ll = ([x, y]) => [+(y / M_LAT).toFixed(6), +(x / M_LNG).toFixed(6)];
 
 const base = JSON.parse(readFileSync(arqCasas, 'utf8'));
 const casas = base.casas;
-const osm = JSON.parse(readFileSync(arqRuas, 'utf8'));
+const feicoes = ARQS_RUAS.flatMap((a) => JSON.parse(readFileSync(a, 'utf8')).features);
 
 // ---------- 1. Ruas → trechos entre esquinas ----------
-const vias = osm.features
+const vias = feicoes
   .filter((f) => f.geometry?.type === 'LineString' && TIPOS.has(f.properties.highway))
   .map((f) => ({
     id: String(f.properties['@id'] || f.id).replace('way/', ''),
@@ -140,6 +143,7 @@ const ruas = trechos.map((t) => {
     de: cortado ? '' : t.de,
     ate: cortado ? '' : t.ate,
     localidade: maisComum(t.enderecos.map((e) => e.c.localidade)),
+    regiao: maisComum(t.enderecos.map((e) => e.c.r)),
     enderecos: t.enderecos.length,
     casas: t.enderecos.filter((e) => e.c.especie === 1 || e.c.especie === 2).length,
     linha: cortado ? corta(t, s0, s1) : t.pts.map(([a, b]) => [+a.toFixed(6), +b.toFixed(6)]),
@@ -157,13 +161,16 @@ function envoltoria(pts) {
 }
 const porLocal = new Map();
 for (const c of semRua) {
-  const k = c.localidade || 'Sem localidade';
+  const k = `${c.r}|${c.localidade || 'Sem localidade'}`;
   if (!porLocal.has(k)) porLocal.set(k, []);
   porLocal.get(k).push(c);
 }
+const slug = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-');
 const rurais = [];
-for (const [nome, cs] of porLocal) {
-  const id = `c-${nome}`;
+for (const [chaveLocal, cs] of porLocal) {
+  const [regiao, nome] = chaveLocal.split('|');
+  // Ids da região principal ficam como eram (a divisão já feita depende deles).
+  const id = regiao === REGIAO_PRINCIPAL ? `c-${nome}` : `c-${slug(regiao)}-${nome}`;
   const pts = [];
   for (const c of cs) {
     c.a = id;
@@ -174,7 +181,7 @@ for (const [nome, cs] of porLocal) {
     }
   }
   rurais.push({
-    id, tipo: 'comunidade', nome, localidade: nome,
+    id, tipo: 'comunidade', nome, localidade: nome, regiao,
     enderecos: cs.length,
     casas: cs.filter((c) => c.especie === 1 || c.especie === 2).length,
     contorno: envoltoria(pts).map(ll),

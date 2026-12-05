@@ -7,7 +7,7 @@ import {
   contarPendentes, editarVisita, excluirVisita, iniciarSincronizacaoAutomatica, prepararModo, salvarCasaNova, salvarContato, salvarVisita, sincronizar, ultimoErro,
 } from './store.js';
 import {
-  criarMapa, dataHora, desenharAreas, endereco, pontosArea, esc, desenharGrupos, linkRota, montarEstado, nomeEspecie,
+  criarMapa, dataHora, desenharAreas, endereco, pontosArea, regioes, esc, desenharGrupos, linkRota, montarEstado, nomeEspecie,
 } from './dados.js';
 
 registerSW({ immediate: true });
@@ -149,6 +149,24 @@ function abrirFiltro() {
   corpo.querySelector('.fechar').onclick = fecharFolha;
 }
 $('#btn-filtro').onclick = abrirFiltro;
+
+// ---------- Trocar de região ----------
+$('#btn-regiao').onclick = () => {
+  const lista = regioes(base);
+  abrirFolha(`
+    <button class="fechar" aria-label="Fechar">✕</button>
+    <h2>Ir para qual região?</h2>
+    <div class="lista-grupo">
+      ${lista.map((r, i) => `<button class="item-grupo" data-regiao="${i}"><span>🏘️</span>
+        <span><strong>${esc(r.nome)}</strong></span></button>`).join('')}
+    </div>
+  `);
+  $('#folha-corpo .fechar').onclick = fecharFolha;
+  $('#folha-corpo').querySelectorAll('[data-regiao]').forEach((b) => (b.onclick = () => {
+    fecharFolha();
+    mapa.fitBounds(lista[Number(b.dataset.regiao)].limites, { padding: [20, 20], maxZoom: 17 });
+  }));
+};
 
 function desenhar() {
   atualizarFaixaFiltro();
